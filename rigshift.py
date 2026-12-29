@@ -2468,9 +2468,21 @@ def pick_port(host: str, preferred: int) -> int:
     raise RuntimeError("Could not find an available port.")
 
 
+def get_lan_ip():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except OSError:
+        try:
+            return socket.gethostbyname(socket.gethostname())
+        except OSError:
+            return None
+
+
 def main():
     parser = argparse.ArgumentParser(description="RigShift — Windows Migration & New Laptop QA Toolkit")
-    parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1; use 0.0.0.0 for LAN)")
+    parser.add_argument("--host", default="0.0.0.0", help="Bind address (default: 0.0.0.0 for LAN access; use 127.0.0.1 for local-only)")
     parser.add_argument("--port", type=int, default=8765, help="Port to listen on (default: 8765)")
     parser.add_argument("--no-open", action="store_true", help="Do not automatically open the browser")
     parser.add_argument("--share", action="append", default=[], metavar="LABEL=PATH", help="Optional read-only folder/file to share (repeatable).")
@@ -2502,11 +2514,10 @@ def main():
     url = f"http://{browse_host}:{port}/"
     print(f"RigShift running at {url}")
     if args.host == "0.0.0.0":
-        try:
-            lan_ip = socket.gethostbyname(socket.gethostname())
+        lan_ip = get_lan_ip()
+        if lan_ip:
             print(f"LAN access URL: http://{lan_ip}:{port}/")
-        except OSError:
-            pass
+        print("Note: Host controls (managing shares, scans, discovery) remain locked to 127.0.0.1.")
     print("Press Ctrl+C to stop.")
 
     if not args.no_open:
