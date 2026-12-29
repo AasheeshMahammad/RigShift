@@ -33,7 +33,7 @@ Zero external Python dependencies. Zero AI or API keys required. 100% local.
 
 Download the latest **`RigShift.exe`** from [GitHub Releases](https://github.com/AasheeshMahammad/RigShift/releases) and run it directly (or from PowerShell with flags like `--host 0.0.0.0 --no-open`).
 
-> **Note:** Unsigned PyInstaller builds may occasionally show a Windows SmartScreen prompt. Click **More info → Run anyway**, or audit and run `rigshift.py` from source below.
+> **About the Windows SmartScreen prompt:** Like all new unsigned open-source `.exe` builds, Windows SmartScreen displays *"Unknown publisher"* until the binary is code-signed or builds download reputation. Every release includes `SHA256SUMS.txt` so you can verify the exact hash (`Get-FileHash .\RigShift.exe -Algorithm SHA256`), or run `python rigshift.py` directly from source below with zero warnings.
 
 ### Option 2: Run from Python source
 

@@ -25,10 +25,17 @@ jobs:
       - name: Install PyInstaller
         run: pip install pyinstaller
       - name: Build RigShift.exe
-        run: pyinstaller --onefile --name RigShift --add-data "presets.json;." rigshift.py
+        run: pyinstaller --onefile --name RigShift --icon "assets/rigshift.ico" --version-file "version_info.txt" --add-data "presets.json;." rigshift.py
+      - name: Generate SHA256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Algorithm SHA256 dist/RigShift.exe).Hash.ToLower()
+          "$hash  RigShift.exe" | Set-Content -Encoding ASCII dist/SHA256SUMS.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
-          files: dist/RigShift.exe
+          files: |
+            dist/RigShift.exe
+            dist/SHA256SUMS.txt
           generate_release_notes: true
