@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install PyInstaller
-        run: pip install pyinstaller
+        run: pip install pyinstaller pillow
       - name: Build RigShift.exe
         run: pyinstaller --onefile --name RigShift --icon "assets/rigshift.ico" --version-file "version_info.txt" --add-data "presets.json;." --add-data "assets/rigshift.ico;assets" rigshift.py
       - name: Generate SHA256 checksum
