@@ -1560,6 +1560,19 @@ function generateQaScript() {
     `  Write-Error "winget is not available. Install 'App Installer' from Microsoft Store first."`,
     `  exit 1`,
     `}`,
+    `$wingetErrors = @{`,
+    `  -1978335189 = 'Already installed (up to date)'`,
+    `  -1978335212 = 'Already installed'`,
+    `  -1978335216 = 'Source/network error (run: winget source update)'`,
+    `  -1978335197 = 'No applicable installer for this OS/arch'`,
+    `  -1978335192 = 'Cancelled or blocked by UAC'`,
+    `  -1978335174 = 'Installer hash mismatch / corrupted download'`,
+    `  -1978335221 = 'Requires Administrator PowerShell'`,
+    `}`,
+    `if (-not $DryRun) {`,
+    `  Write-Host "Updating winget sources..." -ForegroundColor DarkGray`,
+    `  & winget source update | Out-Null`,
+    `}`,
     `$alreadyCodes = @(-1978335189, -1978335212)`,
     `$results = @()`,
     `foreach ($t in $tools) {`,
@@ -1588,7 +1601,8 @@ function generateQaScript() {
     `    if ($alreadyCodes -contains $code) { $results += [pscustomobject]@{ Tool = $t.Name; Status = 'Already installed' }; continue }`,
     `    if ($code -eq 0) { $results += [pscustomobject]@{ Tool = $t.Name; Status = 'Installed (default)' }; continue }`,
     `  }`,
-    `  $results += [pscustomobject]@{ Tool = $t.Name; Status = $(if ($code -eq 0) { 'Installed' } else { "Failed ($code)" }) }`,
+    `  $statusMsg = if ($code -eq 0) { 'Installed' } elseif ($wingetErrors.ContainsKey($code)) { "Failed ($code): $($wingetErrors[$code])" } else { "Failed ($code)" }`,
+    `  $results += [pscustomobject]@{ Tool = $t.Name; Status = $statusMsg }`,
     `}`,
     `Write-Host "\\`n=== QA Tools Summary ===" -ForegroundColor Green`,
     `$results | Format-Table -AutoSize`
@@ -1886,6 +1900,15 @@ function toggleMicTest() {
     btn.textContent = 'Start Mic';
     return;
   }
+  if (!window.isSecureContext) {
+    btn.textContent = 'Run on localhost (127.0.0.1)';
+    btn.title = 'Browsers block mic access on plain http://<lan-ip>. Open via http://127.0.0.1 or https:// on the laptop being tested.';
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    btn.textContent = 'Mic API unavailable';
+    return;
+  }
   navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
     micStream = stream;
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -1919,6 +1942,15 @@ function toggleCamTest() {
     vid.srcObject = null;
     vid.style.display = 'none';
     btn.textContent = 'Start Camera';
+    return;
+  }
+  if (!window.isSecureContext) {
+    btn.textContent = 'Run on localhost (127.0.0.1)';
+    btn.title = 'Browsers block camera access on plain http://<lan-ip>. Open via http://127.0.0.1 or https:// on the laptop being tested.';
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    btn.textContent = 'Camera API unavailable';
     return;
   }
   navigator.mediaDevices.getUserMedia({ video: true }).then(stream => {
