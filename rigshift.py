@@ -2444,8 +2444,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send_file(target)
         elif raw_path == "/favicon.ico":
-            self.send_response(204)
-            self.end_headers()
+            ico_path = resource_path("assets/rigshift.ico")
+            if ico_path.exists():
+                self._send_bytes(ico_path.read_bytes(), "image/x-icon")
+            else:
+                self.send_response(204)
+                self.end_headers()
         else:
             self._send_bytes(b"Not found", "text/plain; charset=utf-8", status=404)
 
