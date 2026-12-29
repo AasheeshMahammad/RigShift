@@ -1,0 +1,28 @@
+{
+  "presets": [
+    { "group": "Game Saves", "label": "Saved Games (All)", "path": "%USERPROFILE%\\Saved Games", "sensitive": false },
+    { "group": "Game Saves", "label": "Documents - My Games", "path": "%USERPROFILE%\\Documents\\My Games", "sensitive": false },
+    { "group": "Dev & App Configs", "label": "VS Code User Settings", "path": "%APPDATA%\\Code\\User", "sensitive": false },
+    { "group": "Dev & App Configs", "label": "VS Code Extensions", "path": "%USERPROFILE%\\.vscode", "sensitive": false },
+    { "group": "Dev & App Configs", "label": "Git Config (.gitconfig)", "path": "%USERPROFILE%\\.gitconfig", "sensitive": false },
+    { "group": "Dev & App Configs", "label": "SSH Keys (.ssh)", "path": "%USERPROFILE%\\.ssh", "sensitive": true },
+    { "group": "Dev & App Configs", "label": "CLI Configs (.config)", "path": "%USERPROFILE%\\.config", "sensitive": true },
+    { "group": "Dev & App Configs", "label": "Notepad++ Config", "path": "%APPDATA%\\Notepad++", "sensitive": false },
+    { "group": "Dev & App Configs", "label": "qBittorrent Config", "path": "%APPDATA%\\qBittorrent", "sensitive": false },
+    { "group": "Dev & App Configs", "label": "OBS Studio Config", "path": "%APPDATA%\\obs-studio", "sensitive": false },
+    { "group": "Dev & App Configs", "label": "Unity Hub Config", "path": "%APPDATA%\\UnityHub", "sensitive": false },
+    { "group": "Dev & App Configs", "label": "Blender Config", "path": "%APPDATA%\\Blender Foundation", "sensitive": false },
+    { "group": "Dev & App Configs", "label": "Android (.android)", "path": "%USERPROFILE%\\.android", "sensitive": false },
+    { "group": "Dev & App Configs", "label": "Gradle (.gradle)", "path": "%USERPROFILE%\\.gradle", "sensitive": false },
+    { "group": "Dev & App Configs", "label": "Ollama (.ollama)", "path": "%USERPROFILE%\\.ollama", "sensitive": false },
+    { "group": "User Folders", "label": "Desktop", "path": "%USERPROFILE%\\Desktop", "sensitive": false },
+    { "group": "User Folders", "label": "Documents", "path": "%USERPROFILE%\\Documents", "sensitive": true },
+    { "group": "User Folders", "label": "Downloads", "path": "%USERPROFILE%\\Downloads", "sensitive": true },
+    { "group": "User Folders", "label": "Pictures", "path": "%USERPROFILE%\\Pictures", "sensitive": false },
+    { "group": "User Folders", "label": "Videos", "path": "%USERPROFILE%\\Videos", "sensitive": false }
+  ],
+  "auto_scan_save_roots": [
+    "%USERPROFILE%\\Saved Games",
+    "%USERPROFILE%\\Documents\\My Games"
+  ]
+}
