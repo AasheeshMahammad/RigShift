@@ -29,6 +29,14 @@ Zero external Python dependencies. Zero AI or API keys required. 100% local.
 
 ## Quick Start
 
+### Option 1: Standalone `.exe` (No Python required)
+
+Download the latest **`RigShift.exe`** from [GitHub Releases](https://github.com/AasheeshMahammad/RigShift/releases) and run it directly (or from PowerShell with flags like `--host 0.0.0.0 --no-open`).
+
+> **Note:** Unsigned PyInstaller builds may occasionally show a Windows SmartScreen prompt. Click **More info → Run anyway**, or audit and run `rigshift.py` from source below.
+
+### Option 2: Run from Python source
+
 Requires **Python 3.9+** on Windows (no `pip install` needed).
 
 ```powershell
@@ -42,7 +50,7 @@ python rigshift.py --host 0.0.0.0 --no-open
 python rigshift.py --port 8080
 ```
 
-### Build a Standalone `.exe` (Optional)
+### Build `RigShift.exe` Yourself (Optional)
 
 ```powershell
 pip install pyinstaller
