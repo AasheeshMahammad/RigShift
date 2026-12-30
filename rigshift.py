@@ -869,6 +869,20 @@ function generateScript() {
     `  Write-Error "winget is not available. Install 'App Installer' from Microsoft Store first."`,
     `  exit 1`,
     `}`,
+    `$wingetErrors = @{`,
+    `  -1978335189 = 'Already installed (up to date)'`,
+    `  -1978335212 = 'Already installed'`,
+    `  -1978335216 = 'Source/network error (run: winget source update)'`,
+    `  -1978335197 = 'No applicable installer for this OS/arch'`,
+    `  -1978335192 = 'Cancelled or blocked by UAC'`,
+    `  -1978335174 = 'Installer hash mismatch / corrupted download'`,
+    `  -1978335221 = 'Requires Administrator PowerShell'`,
+    `  -1978335138 = 'msstore cert mismatch (update App Installer in MS Store)'`,
+    `}`,
+    `if (-not $DryRun) {`,
+    `  Write-Host "Updating winget source..." -ForegroundColor DarkGray`,
+    `  & winget source update --name winget | Out-Null`,
+    `}`,
     ``,
     `$apps = @(`
   ];
@@ -885,7 +899,8 @@ function generateScript() {
     `$results = @()`,
     `foreach ($app in $apps) {`,
     `  Write-Host "\\`n=== $($app.Name) ($($app.Id)) ===" -ForegroundColor Cyan`,
-    `  $baseArgs = @('install', '--id', $app.Id, '--exact', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')`,
+    `  $src = if ($app.Id -match '\\\\.') { 'winget' } else { 'msstore' }`,
+    `  $baseArgs = @('install', '--id', $app.Id, '--exact', '--source', $src, '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')`,
     allowUpgrade
       ? `  # Allow winget to upgrade already-installed apps to latest`
       : `  $baseArgs += '--no-upgrade'`,
