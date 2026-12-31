@@ -1716,7 +1716,7 @@ async function cpRunApprovedTool(cardId, tool, args) {
         a.click();
       });
     }
-    cpMessages.push({ role: 'user', content: `Tool result for ${tool}:\n${text.slice(0, 6000)}` });
+    cpMessages.push({ role: 'user', content: `Tool result for ${tool}:\\n${text.slice(0, 6000)}` });
   } catch (e) {
     cpAppendMsg('tool', `[ERROR] ${e.message}`);
   }
@@ -1740,11 +1740,11 @@ async function cpCleanupSshKey() {
   const out = document.getElementById('cpSshOut');
   out.style.display = '';
   document.getElementById('cpSshBadge').textContent = '· No temp key generated yet';
-  out.textContent = `Removed local key files: ${(data.removed || []).join(', ') || 'none'}\n\nRemote teardown command (run on NEW PC Admin PowerShell):\n${data.teardown_cmd}`;
+  out.textContent = `Removed local key files: ${(data.removed || []).join(', ') || 'none'}\\n\\nRemote teardown command (run on NEW PC Admin PowerShell):\\n${data.teardown_cmd}`;
 }
 async function cpBuildPlan() {
   const path = document.getElementById('cpTargetPath').value.trim();
-  const dest_base = document.getElementById('cpDestPath').value.trim() || 'D:\\Migrated';
+  const dest_base = document.getElementById('cpDestPath').value.trim() || 'D:\\\\Migrated';
   if (!path) { cpAppendMsg('tool', 'Enter a Target folder path first.'); return; }
   const res = await fetch('/api/copilot/plan', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, dest_base })
@@ -1785,10 +1785,10 @@ async function cpStartJob(args) {
         if (st.done) {
           clearInterval(timer);
           document.getElementById('cpJobCancelBtn').disabled = true;
-          const msg = (st.log || []).join('\n') + (st.error ? `\n[ERROR] ${st.error}` : '');
+          const msg = (st.log || []).join('\\n') + (st.error ? `\\n[ERROR] ${st.error}` : '');
           cpAppendMsg('tool', msg || `[${st.status}]`);
           const fence = '`'.repeat(3);
-          cpHistoryLog.push(`### ${args.src} -> ${args.dst}\n- Status: **${st.status}**${st.speed_mbps ? ` (${st.speed_mbps} MB/s)` : ''}\n${fence}\n${msg}\n${fence}`);
+          cpHistoryLog.push(`### ${args.src} -> ${args.dst}\\n- Status: **${st.status}**${st.speed_mbps ? ` (${st.speed_mbps} MB/s)` : ''}\\n${fence}\\n${msg}\\n${fence}`);
           resolve(st);
         }
       } catch (e) { clearInterval(timer); resolve(null); }
@@ -1816,7 +1816,7 @@ async function cpRunPlanBatch() {
   }
 }
 function cpExportReport() {
-  const md = `# RigShift Migration Report\n\nGenerated: ${new Date().toISOString()}\n\n` + (cpHistoryLog.length ? cpHistoryLog.join('\n\n') : '_No copy jobs executed in this session yet._');
+  const md = `# RigShift Migration Report\\n\\nGenerated: ${new Date().toISOString()}\\n\\n` + (cpHistoryLog.length ? cpHistoryLog.join('\\n\\n') : '_No copy jobs executed in this session yet._');
   const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1906,7 +1906,7 @@ async function cpLoadSshStatus() {
     const out = document.getElementById('cpSshOut');
     if (data.key_exists) {
       out.style.display = '';
-      out.textContent = `Public Key:\n${data.pub_key}\n\nAuthorize on NEW PC (Admin PowerShell):\n${data.auth_cmd}\n\nFinish & Disable SSH on NEW PC (Admin PowerShell):\n${data.teardown_cmd}`;
+      out.textContent = `Public Key:\\n${data.pub_key}\\n\\nAuthorize on NEW PC (Admin PowerShell):\\n${data.auth_cmd}\\n\\nFinish & Disable SSH on NEW PC (Admin PowerShell):\\n${data.teardown_cmd}`;
     }
   } catch (_) {}
 }
@@ -1917,7 +1917,7 @@ async function cpGenSshKey() {
   out.style.display = '';
   if (!res.ok) { out.textContent = 'Error: ' + (data.error || res.statusText); return; }
   document.getElementById('cpSshBadge').textContent = '· Temp key ready (~/.ssh/rigshift_temp)';
-  out.textContent = `Public Key:\n${data.pub_key}\n\nAuthorize on NEW PC (Admin PowerShell):\n${data.auth_cmd}\n\nFinish & Disable SSH on NEW PC (Admin PowerShell):\n${data.teardown_cmd}`;
+  out.textContent = `Public Key:\\n${data.pub_key}\\n\\nAuthorize on NEW PC (Admin PowerShell):\\n${data.auth_cmd}\\n\\nFinish & Disable SSH on NEW PC (Admin PowerShell):\\n${data.teardown_cmd}`;
 }
 async function cpTestSsh() {
   const remote = document.getElementById('cpRemote').value.trim();
