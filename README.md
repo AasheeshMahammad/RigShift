@@ -2,7 +2,7 @@
 
 Cleanly migrate your Windows workspace to a new PC — **auto-discover installed apps via `winget`, choose any drive (`C:`, `D:`, `E:`, `F:`, …) per app, transfer saves/configs over LAN with local scanning, and validate your new laptop hardware** before the return window closes.
 
-Zero external Python dependencies. Zero AI or API keys required. 100% local.
+Zero external Python dependencies. **Optional local AI Copilot** (Ollama / OpenAI-compatible). 100% local.
 
 ## Features
 
@@ -26,6 +26,16 @@ Zero external Python dependencies. Zero AI or API keys required. 100% local.
 - **One-click `run-specs-check.ps1`** — dumps CPU, RAM, GPU/Hz, SSD health, Wi-Fi, Windows activation, and opens `powercfg /batteryreport`.
 - **One-click `install-qa-tools.ps1`** — verified `winget` installer for `CPU-Z`, `GPU-Z`, `HWiNFO64`, `CrystalDiskInfo`, `CrystalDiskMark`, `Cinebench R23`, `OCCT`, `FurMark 2`, `Unigine`, and `AIDA64`.
 - **22-item Return-Window Checklist** — Pass / Fail / N/A + notes, auto-saved in `localStorage`, exportable to Markdown (`.md`).
+
+### 3. AI Copilot & SSH *(Optional, Host-Only)*
+- **Local LLM chat box** — connects to **Ollama** (`/api/chat`) or any **OpenAI-compatible** local server (`/v1/chat/completions`, e.g., `llama.cpp`). Metadata-only by default (names, counts, sizes).
+- **Approval-first typed tools** (zero arbitrary shell exposure): every action renders an **Approve & Run / Reject** card:
+  - `list_dir` — folder listing with sizes and file counts (auto-skips `node_modules`/`.venv`/`Library`/`Temp`/`Obj`/`Builds`)
+  - `find_hidden_acls` — detects hidden items and explicit `Everyone:(N)` deny ACEs
+  - `scan_defender` — optional pre-copy **Windows Defender** gate (`MpCmdRun.exe`, enabled by default)
+  - `detect_git_repos` — separates GitHub-backed repos from local-only folders and generates a one-shot **`clone-missing-repos.ps1`**
+  - `test_ssh` & `copy_batch_ssh` — packs with `ZIP_STORED` (excluding build/venv bloat), transfers over `scp` with keepalive timeouts, extracts remotely, and verifies exact file counts
+- **OpenSSH pairing helper** — generates a temporary ed25519 key (`~/.ssh/rigshift_temp`, leaving existing keys untouched) with ready-to-paste **Authorize** and **Finish & Disable SSH** commands.
 
 ## Quick Start
 

@@ -260,6 +260,7 @@ HTML = '''<!DOCTYPE html>
   <div class="nav-tabs">
     <button type="button" class="nav-tab active" id="navMigrate" onclick="switchTopTab('migrate')">Apps &amp; Migration</button>
     <button type="button" class="nav-tab" id="navQA" onclick="switchTopTab('qa')">New Laptop Testing</button>
+    <button type="button" class="nav-tab" id="navCopilot" onclick="switchTopTab('copilot')">AI Copilot &amp; SSH</button>
   </div>
 </header>
 
@@ -570,6 +571,87 @@ HTML = '''<!DOCTYPE html>
     </div>
   </div>
 </div><!-- /viewQA -->
+<div id="viewCopilot" style="display:none">
+  <div class="warn-box">
+    <strong>Local-First AI Migration Copilot (Host-Only):</strong> Connects only to your <strong>local LLM</strong> (Ollama / llama.cpp / OpenAI-compatible). Every tool call and file copy requires your explicit <strong>Approve &amp; Run</strong> click &mdash; zero arbitrary shell exposure, zero cloud data leak.
+  </div>
+
+  <div class="panel">
+    <div class="summary-bar" style="margin-bottom:10px">
+      <div><strong>1. Local LLM Endpoint</strong> <span style="color:var(--muted);font-size:12px">&middot; Metadata-only by default (names, sizes, counts)</span></div>
+      <label class="check-inline"><input type="checkbox" id="cpDefenderGate" checked> Pre-copy Windows Defender scan (recommended)</label>
+    </div>
+    <div class="controls-grid" style="align-items:flex-end">
+      <div class="field">
+        <label for="cpProvider">Provider</label>
+        <select id="cpProvider">
+          <option value="ollama">Ollama (/api/chat)</option>
+          <option value="openai">OpenAI-compatible (/v1/chat/completions)</option>
+        </select>
+      </div>
+      <div class="field" style="flex:1;min-width:220px">
+        <label for="cpEndpoint">Local URL</label>
+        <input id="cpEndpoint" type="text" value="http://127.0.0.1:11434" placeholder="http://127.0.0.1:11434">
+      </div>
+      <div class="field" style="min-width:190px">
+        <label for="cpModel">Model</label>
+        <input id="cpModel" type="text" list="cpModelList" placeholder="e.g. llama3.1, qwen2.5-coder">
+        <datalist id="cpModelList"></datalist>
+      </div>
+      <button type="button" onclick="cpLoadModels()">Load Models</button>
+    </div>
+    <div id="cpModelStatus" style="font-size:12px;color:var(--muted);margin-top:6px"></div>
+  </div>
+
+  <div class="panel">
+    <div class="summary-bar" style="margin-bottom:8px">
+      <div><strong>2. OpenSSH Pairing &amp; Remote Target</strong> <span id="cpSshBadge" style="font-size:12px;color:var(--muted)"></span></div>
+      <button type="button" onclick="cpToggleSshBox()" id="cpSshToggleBtn">Hide / Show</button>
+    </div>
+    <div id="cpSshBox">
+      <div class="controls-grid" style="align-items:flex-end">
+        <div class="field" style="min-width:240px;flex:1">
+          <label for="cpRemote">New PC SSH target (<code>user@ip</code>)</label>
+          <input id="cpRemote" type="text" placeholder="e.g. username@192.168.1.50">
+        </div>
+        <button type="button" onclick="cpGenSshKey()">Generate Temp Key</button>
+        <button type="button" class="primary" onclick="cpTestSsh()">Test SSH</button>
+      </div>
+      <div id="cpSshOut" style="display:none;margin-top:8px;padding:10px;background:#0b1220;border:1px solid var(--border);border-radius:8px;font-size:12px;white-space:pre-wrap;font-family:ui-monospace,monospace"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="summary-bar" style="margin-bottom:8px">
+      <div><strong>3. Migration Chat &amp; Tool Approvals</strong></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" onclick="cpQuickTool('list_dir')">Inspect Folder</button>
+        <button type="button" onclick="cpQuickTool('find_hidden_acls')">Hidden / Locks</button>
+        <button type="button" onclick="cpQuickTool('detect_git_repos')">Scan Git Repos</button>
+        <button type="button" onclick="cpQuickTool('scan_defender')">Defender Scan</button>
+        <button type="button" onclick="cpClearChat()">Clear Chat</button>
+      </div>
+    </div>
+    <div id="cpQuickPathRow" class="controls-grid" style="margin-bottom:8px;align-items:flex-end">
+      <div class="field" style="flex:1;min-width:260px">
+        <label for="cpTargetPath">Target folder / file path (for quick tools)</label>
+        <input id="cpTargetPath" type="text" placeholder="e.g. D:\\Projects or C:\\Users\\You\\Desktop">
+      </div>
+      <div class="field" style="flex:1;min-width:240px">
+        <label for="cpDestPath">Remote destination path (for approved copy)</label>
+        <input id="cpDestPath" type="text" placeholder="e.g. D:\\Projects\\Other">
+      </div>
+      <button type="button" class="primary" onclick="cpQueueCopy()">Draft Copy Card</button>
+    </div>
+    <div id="cpChatLog" style="min-height:220px;max-height:420px;overflow-y:auto;padding:10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;margin-bottom:10px;font-size:13px"></div>
+    <div style="display:flex;gap:8px">
+      <input id="cpChatInput" type="text" placeholder="Ask your local LLM to plan a folder migration, check hidden files, scan git repos..." style="flex:1" onkeydown="if(event.key==='Enter'){cpSendChat();}">
+      <button type="button" class="primary" id="cpSendBtn" onclick="cpSendChat()">Send</button>
+    </div>
+    <div id="cpGeneratedArea" style="display:none;margin-top:10px"></div>
+  </div>
+</div>
+
 </main>
 
 <script>
@@ -1480,11 +1562,209 @@ loadShares();
 // === Top-level Tab Switcher ===
 function switchTopTab(tab) {
   const isMigrate = tab === 'migrate';
+  const isQA = tab === 'qa';
+  const isCopilot = tab === 'copilot';
   document.getElementById('viewMigrate').style.display = isMigrate ? '' : 'none';
-  document.getElementById('viewQA').style.display = isMigrate ? 'none' : '';
+  document.getElementById('viewQA').style.display = isQA ? '' : 'none';
+  document.getElementById('viewCopilot').style.display = isCopilot ? '' : 'none';
   document.getElementById('navMigrate').classList.toggle('active', isMigrate);
-  document.getElementById('navQA').classList.toggle('active', !isMigrate);
-  if (!isMigrate) { renderQaTools(); renderQaChecklist(); }
+  document.getElementById('navQA').classList.toggle('active', isQA);
+  document.getElementById('navCopilot').classList.toggle('active', isCopilot);
+  if (isQA) { renderQaTools(); renderQaChecklist(); }
+  if (isCopilot) { cpLoadSshStatus(); }
+}
+
+// === AI Copilot & SSH (Host-Only, Approval-First) ===
+let cpMessages = [];
+let cpCardCounter = 0;
+
+function cpEsc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function cpAppendMsg(role, text) {
+  const log = document.getElementById('cpChatLog');
+  const div = document.createElement('div');
+  div.style.cssText = 'margin-bottom:10px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:' + (role === 'user' ? '#132036' : 'var(--surface)');
+  const label = role === 'user' ? 'You' : (role === 'tool' ? 'Tool Output' : 'Local LLM');
+  div.innerHTML = `<div style="font-size:11px;color:var(--muted);margin-bottom:4px;font-weight:600">${label}</div><div style="white-space:pre-wrap;font-family:${role==='tool'?'ui-monospace,monospace':'inherit'};font-size:${role==='tool'?'12px':'13px'}">${cpEsc(text)}</div>`;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+function cpAppendApprovalCard(tool, args, summary) {
+  cpCardCounter += 1;
+  const id = 'cpCard_' + cpCardCounter;
+  const log = document.getElementById('cpChatLog');
+  const card = document.createElement('div');
+  card.id = id;
+  card.style.cssText = 'margin-bottom:10px;padding:10px;border-radius:8px;border:1px solid var(--accent);background:rgba(56,189,248,0.06)';
+  card.innerHTML = `
+    <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:4px">Approval Required &mdash; <code>${cpEsc(tool)}</code></div>
+    <div style="font-size:12.5px;margin-bottom:6px">${cpEsc(summary)}</div>
+    <pre style="margin:0 0 8px;padding:6px 8px;background:#0b1220;border:1px solid var(--border);border-radius:6px;font-size:11.5px;white-space:pre-wrap">${cpEsc(JSON.stringify(args, null, 2))}</pre>
+    <div style="display:flex;gap:8px">
+      <button type="button" class="primary" id="${id}_ok">Approve &amp; Run</button>
+      <button type="button" id="${id}_no">Reject</button>
+    </div>`;
+  log.appendChild(card);
+  log.scrollTop = log.scrollHeight;
+  document.getElementById(id + '_ok').addEventListener('click', () => cpRunApprovedTool(id, tool, args));
+  document.getElementById(id + '_no').addEventListener('click', () => {
+    card.style.borderColor = 'var(--border)';
+    card.style.opacity = '0.6';
+    card.querySelectorAll('button').forEach(b => b.disabled = true);
+    cpAppendMsg('tool', `[REJECTED] ${tool}`);
+  });
+}
+async function cpRunApprovedTool(cardId, tool, args) {
+  const card = document.getElementById(cardId);
+  card.querySelectorAll('button').forEach(b => b.disabled = true);
+  try {
+    const res = await fetch('/api/copilot/tool', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tool, args })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      cpAppendMsg('tool', `[ERROR] ${data.error || res.statusText}`);
+      return;
+    }
+    const text = typeof data.output === 'string' ? data.output : JSON.stringify(data.output, null, 2);
+    cpAppendMsg('tool', text);
+    if (data.clone_script) {
+      const area = document.getElementById('cpGeneratedArea');
+      area.style.display = '';
+      area.innerHTML = `<div style="padding:8px 10px;border:1px solid var(--ok);border-radius:8px;background:rgba(52,211,153,0.08);display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <span style="font-size:12.5px">Generated <code>clone-missing-repos.ps1</code> from scanned Git remotes.</span>
+        <button type="button" class="primary" id="cpDlCloneBtn">Download clone-missing-repos.ps1</button>
+      </div>`;
+      document.getElementById('cpDlCloneBtn').addEventListener('click', () => {
+        const blob = new Blob([data.clone_script], { type: 'text/plain;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'clone-missing-repos.ps1';
+        a.click();
+      });
+    }
+    cpMessages.push({ role: 'user', content: `Tool result for ${tool}:\n${text.slice(0, 6000)}` });
+  } catch (e) {
+    cpAppendMsg('tool', `[ERROR] ${e.message}`);
+  }
+}
+function cpQuickTool(tool) {
+  const path = document.getElementById('cpTargetPath').value.trim();
+  if (!path) { cpAppendMsg('tool', 'Enter a Target folder / file path first.'); return; }
+  const args = { path };
+  cpAppendApprovalCard(tool, args, `Run ${tool} on ${path}`);
+}
+function cpQueueCopy() {
+  const src = document.getElementById('cpTargetPath').value.trim();
+  const dst = document.getElementById('cpDestPath').value.trim();
+  const remote = document.getElementById('cpRemote').value.trim();
+  const scan = document.getElementById('cpDefenderGate').checked;
+  if (!src || !dst || !remote) {
+    cpAppendMsg('tool', 'Fill in Target path, Remote destination path, and New PC SSH target (user@ip).');
+    return;
+  }
+  cpAppendApprovalCard('copy_batch_ssh', { src, dst, remote, scan_defender: scan }, `Pack, optionally Defender-scan, copy over SSH to ${remote}:${dst}, extract, and verify count.`);
+}
+function cpClearChat() {
+  cpMessages = [];
+  document.getElementById('cpChatLog').innerHTML = '';
+  document.getElementById('cpGeneratedArea').style.display = 'none';
+}
+async function cpLoadModels() {
+  const provider = document.getElementById('cpProvider').value;
+  const endpoint = document.getElementById('cpEndpoint').value.trim();
+  const status = document.getElementById('cpModelStatus');
+  status.textContent = 'Querying local endpoint...';
+  try {
+    const q = new URLSearchParams({ provider, endpoint });
+    const res = await fetch('/api/copilot/models?' + q.toString());
+    const data = await res.json();
+    if (!res.ok) { status.textContent = 'Could not load models: ' + (data.error || res.statusText); return; }
+    const dl = document.getElementById('cpModelList');
+    dl.innerHTML = (data.models || []).map(m => `<option value="${cpEsc(m)}"></option>`).join('');
+    if ((data.models || []).length && !document.getElementById('cpModel').value) {
+      document.getElementById('cpModel').value = data.models[0];
+    }
+    status.textContent = `Found ${(data.models || []).length} model(s).`;
+  } catch (e) {
+    status.textContent = 'Connection error: ' + e.message;
+  }
+}
+async function cpSendChat() {
+  const input = document.getElementById('cpChatInput');
+  const text = input.value.trim();
+  if (!text) return;
+  const provider = document.getElementById('cpProvider').value;
+  const endpoint = document.getElementById('cpEndpoint').value.trim();
+  const model = document.getElementById('cpModel').value.trim();
+  if (!model) { cpAppendMsg('tool', 'Pick or enter a local model name first (click Load Models).'); return; }
+  input.value = '';
+  cpAppendMsg('user', text);
+  cpMessages.push({ role: 'user', content: text });
+  const btn = document.getElementById('cpSendBtn');
+  btn.disabled = true; btn.textContent = 'Thinking...';
+  try {
+    const res = await fetch('/api/copilot/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider, endpoint, model, messages: cpMessages })
+    });
+    const data = await res.json();
+    if (!res.ok) { cpAppendMsg('tool', `[LLM ERROR] ${data.error || res.statusText}`); return; }
+    const reply = data.reply || '';
+    cpAppendMsg('assistant', reply);
+    cpMessages.push({ role: 'assistant', content: reply });
+    if (data.proposed_tool && data.proposed_tool.tool) {
+      cpAppendApprovalCard(data.proposed_tool.tool, data.proposed_tool.args || {}, data.proposed_tool.reason || 'Proposed by local LLM');
+    }
+  } catch (e) {
+    cpAppendMsg('tool', `[LLM ERROR] ${e.message}`);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Send';
+  }
+}
+function cpToggleSshBox() {
+  const box = document.getElementById('cpSshBox');
+  box.style.display = box.style.display === 'none' ? '' : 'none';
+}
+async function cpLoadSshStatus() {
+  try {
+    const res = await fetch('/api/copilot/ssh-status');
+    const data = await res.json();
+    if (!res.ok) return;
+    document.getElementById('cpSshBadge').textContent = data.key_exists ? '· Temp key ready (~/.ssh/rigshift_temp)' : '· No temp key generated yet';
+    const out = document.getElementById('cpSshOut');
+    if (data.key_exists) {
+      out.style.display = '';
+      out.textContent = `Public Key:\n${data.pub_key}\n\nAuthorize on NEW PC (Admin PowerShell):\n${data.auth_cmd}\n\nFinish & Disable SSH on NEW PC (Admin PowerShell):\n${data.teardown_cmd}`;
+    }
+  } catch (_) {}
+}
+async function cpGenSshKey() {
+  const res = await fetch('/api/copilot/ssh-keygen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  const data = await res.json();
+  const out = document.getElementById('cpSshOut');
+  out.style.display = '';
+  if (!res.ok) { out.textContent = 'Error: ' + (data.error || res.statusText); return; }
+  document.getElementById('cpSshBadge').textContent = '· Temp key ready (~/.ssh/rigshift_temp)';
+  out.textContent = `Public Key:\n${data.pub_key}\n\nAuthorize on NEW PC (Admin PowerShell):\n${data.auth_cmd}\n\nFinish & Disable SSH on NEW PC (Admin PowerShell):\n${data.teardown_cmd}`;
+}
+async function cpTestSsh() {
+  const remote = document.getElementById('cpRemote').value.trim();
+  if (!remote) { cpAppendMsg('tool', 'Enter New PC SSH target (user@ip) first.'); return; }
+  const out = document.getElementById('cpSshOut');
+  out.style.display = '';
+  out.textContent = 'Testing SSH connection...';
+  const res = await fetch('/api/copilot/tool', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tool: 'test_ssh', args: { remote } })
+  });
+  const data = await res.json();
+  out.textContent = res.ok ? data.output : ('Error: ' + (data.error || res.statusText));
 }
 
 // === New Laptop QA: Verified winget Tools ===
@@ -2304,6 +2584,322 @@ def resolve_share_target(label: str, rel: str):
     return candidate
 
 
+COPILOT_EXCLUDES = {"node_modules", ".venv", "venv", "__pycache__", ".idea", "Library", "Temp", "Obj", "Builds", "Logs"}
+COPILOT_SYSTEM_PROMPT = (
+    "You are RigShift Migration Copilot, a privacy-first local Windows migration assistant. "
+    "You only see metadata (names, counts, sizes) unless the user shares more. "
+    "When you want to inspect folders, check hidden/locked ACLs, scan Git repos, run Windows Defender, "
+    "or copy files over SSH, reply briefly AND include a single JSON code block like:\n"
+    "```json\n"
+    "{\"tool\": \"list_dir\", \"args\": {\"path\": \"D:\\\\Projects\"}, \"reason\": \"Inspect folder layout\"}\n"
+    "```\n"
+    "Available tools (all require user approval in the UI): "
+    "list_dir(path), find_hidden_acls(path), scan_defender(path), detect_git_repos(path), "
+    "test_ssh(remote), copy_batch_ssh(src, dst, remote, scan_defender=true). "
+    "Never ask for raw shell execution."
+)
+
+
+def _rigshift_key_path() -> pathlib.Path:
+    return pathlib.Path.home() / ".ssh" / "rigshift_temp"
+
+
+def _ssh_status_payload():
+    kp = _rigshift_key_path()
+    pub_p = kp.with_suffix(".pub")
+    exists = kp.exists() and pub_p.exists()
+    pub_key = pub_p.read_text(encoding="utf-8").strip() if exists else ""
+    auth_cmd = (
+        f"Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0; "
+        f"Start-Service sshd; Set-Service -Name sshd -StartupType Automatic; "
+        f"New-NetFirewallRule -Name OpenSSH-Server-In-TCP -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Any -ErrorAction SilentlyContinue; "
+        f"Add-Content -Path C:\\ProgramData\\ssh\\administrators_authorized_keys -Value '{pub_key}'; "
+        f"icacls C:\\ProgramData\\ssh\\administrators_authorized_keys /inheritance:r /grant Administrators:F /grant SYSTEM:F"
+    ) if exists else ""
+    teardown_cmd = (
+        "Remove-Item C:\\ProgramData\\ssh\\administrators_authorized_keys -Force -ErrorAction SilentlyContinue; "
+        "Stop-Service sshd; Set-Service -Name sshd -StartupType Disabled; "
+        "Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Enabled False"
+    )
+    return {
+        "key_exists": exists,
+        "key_path": str(kp),
+        "pub_key": pub_key,
+        "auth_cmd": auth_cmd,
+        "teardown_cmd": teardown_cmd,
+    }
+
+
+def _fmt_size(n: int) -> str:
+    val = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if val < 1024 or unit == "TB":
+            return f"{int(val)} B" if unit == "B" else f"{val:.2f} {unit}"
+        val /= 1024.0
+    return f"{val:.2f} TB"
+
+
+def _copilot_list_dir(path_str: str):
+    p = pathlib.Path(os.path.expandvars(path_str.strip().strip('"'))).expanduser()
+    if not p.exists():
+        return {"error": f"Path not found: {p}"}, 404
+    if p.is_file():
+        return {"output": f"[FILE] {p} ({_fmt_size(p.stat().st_size)})"}, 200
+    lines = [f"=== {p} ==="]
+    try:
+        entries = sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))
+    except OSError as e:
+        return {"error": str(e)}, 403
+    for e in entries[:150]:
+        if e.is_dir():
+            cnt = 0
+            sz = 0
+            for r, ds, fs in os.walk(e):
+                ds[:] = [d for d in ds if d not in COPILOT_EXCLUDES]
+                for fn in fs:
+                    try:
+                        sz += os.path.getsize(os.path.join(r, fn))
+                        cnt += 1
+                    except OSError:
+                        pass
+            lines.append(f"  [DIR]  {e.name} | {cnt} files | {_fmt_size(sz)}")
+        else:
+            try:
+                sz = e.stat().st_size
+            except OSError:
+                sz = 0
+            lines.append(f"  [FILE] {e.name} | {_fmt_size(sz)}")
+    if len(entries) > 150:
+        lines.append(f"  ... +{len(entries) - 150} more items")
+    return {"output": "\n".join(lines)}, 200
+
+
+def _copilot_find_hidden_acls(path_str: str):
+    import stat
+    p = pathlib.Path(os.path.expandvars(path_str.strip().strip('"'))).expanduser()
+    if not p.exists():
+        return {"error": f"Path not found: {p}"}, 404
+    lines = [f"=== Hidden / Lock Check: {p} ==="]
+    found_hidden = []
+    try:
+        for e in sorted(p.iterdir(), key=lambda x: x.name.lower()):
+            try:
+                attrs = getattr(e.stat(), "st_file_attributes", 0)
+                if attrs & getattr(stat, "FILE_ATTRIBUTE_HIDDEN", 2):
+                    found_hidden.append(e.name)
+            except OSError:
+                lines.append(f"  [LOCKED] {e.name}")
+    except OSError as e:
+        return {"error": str(e)}, 403
+    if found_hidden:
+        lines.append("Hidden items: " + ", ".join(found_hidden))
+    else:
+        lines.append("No hidden items at top level.")
+    if os.name == "nt":
+        r = subprocess.run(["icacls", str(p)], capture_output=True, text=True, timeout=15)
+        if r.returncode == 0 and "(N)" in r.stdout:
+            lines.append("Deny ACE detected on target:\n" + r.stdout.strip())
+    return {"output": "\n".join(lines)}, 200
+
+
+def _copilot_detect_git_repos(path_str: str):
+    p = pathlib.Path(os.path.expandvars(path_str.strip().strip('"'))).expanduser()
+    if not p.is_dir():
+        return {"error": f"Directory not found: {p}"}, 404
+    remotes = []
+    local_only = []
+    lines = [f"=== Git Repos in {p} ==="]
+    for e in sorted(p.iterdir(), key=lambda x: x.name.lower()):
+        if not e.is_dir():
+            continue
+        if (e / ".git").exists():
+            u = subprocess.run(["git", "-C", str(e), "remote", "get-url", "origin"], capture_output=True, text=True)
+            b = subprocess.run(["git", "-C", str(e), "branch", "--show-current"], capture_output=True, text=True)
+            url = u.stdout.strip()
+            br = b.stdout.strip()
+            if url:
+                remotes.append((e.name, url, br))
+                lines.append(f"  [REMOTE] {e.name} ({br or 'default'}) <- {url}")
+            else:
+                local_only.append(e.name)
+                lines.append(f"  [NO-REMOTE] {e.name}")
+        else:
+            local_only.append(e.name)
+            lines.append(f"  [NO-GIT] {e.name}")
+    ps_lines = [
+        "$ErrorActionPreference = 'Continue'",
+        "$TargetRoot = Read-Host 'Target folder for cloned repos (e.g. D:\\Projects\\git-programs)'",
+        "New-Item -ItemType Directory -Force -Path $TargetRoot | Out-Null",
+        "$repos = @(",
+    ]
+    for name, url, br in remotes:
+        ps_lines.append(f"  @{{ Name = '{name.replace(chr(39), chr(39)*2)}'; Url = '{url}'; Branch = '{br}' }},")
+    ps_lines.extend([
+        ")",
+        "foreach ($r in $repos) {",
+        "  $dest = Join-Path $TargetRoot $r.Name",
+        "  if (Test-Path -LiteralPath (Join-Path $dest '.git')) { Write-Output \"[SKIP] $($r.Name)\"; continue }",
+        "  if ($r.Branch) { git clone -b $r.Branch $r.Url $dest } else { git clone $r.Url $dest }",
+        "}",
+    ])
+    lines.append(f"\nSummary: {len(remotes)} GitHub-backed | {len(local_only)} local-only")
+    return {"output": "\n".join(lines), "clone_script": "\n".join(ps_lines)}, 200
+
+
+def _copilot_scan_defender(path_str: str):
+    p = pathlib.Path(os.path.expandvars(path_str.strip().strip('"'))).expanduser()
+    if not p.exists():
+        return {"error": f"Path not found: {p}"}, 404
+    results = run_local_scan(p.name or str(p), p)
+    lines = [f"[{r.get('status','?')}] {r.get('scanner','')} — {r.get('detail','')}" for r in results]
+    clean = all(r.get("status") == "clean" for r in results if r.get("scanner") == "Windows Defender")
+    return {"output": "\n".join(lines) or "No scanner output.", "clean": clean}, 200
+
+
+def _copilot_test_ssh(remote: str):
+    kp = _rigshift_key_path()
+    if not kp.exists():
+        return {"error": "Temp SSH key not found. Click 'Generate Temp Key' first."}, 400
+    if "@" not in remote or any(c in remote for c in " ;&|`$()"):
+        return {"error": "Invalid SSH target format. Expected user@host."}, 400
+    r = subprocess.run(
+        ["ssh", "-i", str(kp), "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", remote, "echo SSH_OK"],
+        capture_output=True, text=True, timeout=15
+    )
+    if r.returncode != 0:
+        return {"output": f"[FAIL] Exit {r.returncode}\n{(r.stderr or r.stdout).strip()}"}, 200
+    return {"output": f"[OK] Connected to {remote}\n{r.stdout.strip()}"}, 200
+
+
+def _copilot_copy_batch_ssh(args: dict):
+    import tempfile, zipfile
+    src_s = str(args.get("src", "")).strip().strip('"')
+    dst_s = str(args.get("dst", "")).strip().strip('"')
+    remote = str(args.get("remote", "")).strip()
+    do_scan = bool(args.get("scan_defender", True))
+    if not src_s or not dst_s or not remote:
+        return {"error": "src, dst, and remote are required."}, 400
+    if "@" not in remote or any(c in remote for c in " ;&|`$()"):
+        return {"error": "Invalid SSH target format. Expected user@host."}, 400
+    src = pathlib.Path(os.path.expandvars(src_s)).expanduser().resolve()
+    if not src.exists():
+        return {"error": f"Source not found: {src}"}, 404
+    kp = _rigshift_key_path()
+    if not kp.exists():
+        return {"error": "Temp SSH key not found. Generate and authorize it first."}, 400
+
+    logs = []
+    if do_scan:
+        scan_res, _ = _copilot_scan_defender(str(src))
+        logs.append(scan_res.get("output", ""))
+        if not scan_res.get("clean", True):
+            return {"output": "\n".join(logs) + "\n[ABORTED] Defender flagged an issue or scan did not pass."}, 200
+
+    tmp_zip = pathlib.Path(tempfile.gettempdir()) / f"rigshift_xfer_{os.getpid()}.zip"
+    file_count = 0
+    try:
+        with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
+            if src.is_file():
+                zf.write(src, src.name)
+                file_count = 1
+            else:
+                for r, ds, fs in os.walk(src):
+                    ds[:] = [d for d in ds if d not in COPILOT_EXCLUDES]
+                    for fn in fs:
+                        fp = os.path.join(r, fn)
+                        rel = os.path.relpath(fp, src).replace("\\", "/")
+                        zf.write(fp, rel)
+                        file_count += 1
+        sz_str = _fmt_size(tmp_zip.stat().st_size)
+        logs.append(f"Packed {file_count} files ({sz_str})")
+        remote_zip = f"rigshift_xfer_{os.getpid()}.zip"
+        scp = subprocess.run(
+            ["scp", "-i", str(kp), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+             "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
+             str(tmp_zip), f"{remote}:{remote_zip}"],
+            capture_output=True, text=True, timeout=1800
+        )
+        if scp.returncode != 0:
+            return {"output": "\n".join(logs) + f"\n[SCP FAIL] {scp.stderr.strip()}"}, 200
+        py_extract = (
+            "import zipfile, os\n"
+            f"p = os.path.abspath({remote_zip!r})\n"
+            f"dst = {dst_s!r}\n"
+            "os.makedirs(dst, exist_ok=True)\n"
+            "with zipfile.ZipFile(p, 'r') as zf:\n"
+            "    zf.extractall(dst)\n"
+            "    print('EXTRACTED:', len(zf.namelist()))\n"
+            "os.remove(p)\n"
+        )
+        ex = subprocess.run(
+            ["ssh", "-i", str(kp), "-o", "BatchMode=yes", remote, "python -"],
+            input=py_extract, capture_output=True, text=True, timeout=600
+        )
+        if ex.returncode != 0:
+            return {"output": "\n".join(logs) + f"\n[EXTRACT FAIL] {ex.stderr.strip()}"}, 200
+        logs.append(f"[OK] {ex.stdout.strip()} -> {remote}:{dst_s}")
+        return {"output": "\n".join(logs)}, 200
+    finally:
+        if tmp_zip.exists():
+            try:
+                tmp_zip.unlink()
+            except OSError:
+                pass
+
+
+def _copilot_list_models(provider: str, endpoint: str):
+    import urllib.request
+    base = endpoint.rstrip("/")
+    url = f"{base}/api/tags" if provider == "ollama" else f"{base}/v1/models"
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    if provider == "ollama":
+        models = [m.get("name", "") for m in data.get("models", []) if m.get("name")]
+    else:
+        models = [m.get("id", "") for m in data.get("data", []) if m.get("id")]
+    return models
+
+
+def _copilot_chat(provider: str, endpoint: str, model: str, messages: list):
+    import re, urllib.request
+    base = endpoint.rstrip("/")
+    full_msgs = [{"role": "system", "content": COPILOT_SYSTEM_PROMPT}] + [
+        {"role": m.get("role", "user"), "content": str(m.get("content", ""))}
+        for m in messages[-20:]
+    ]
+    if provider == "ollama":
+        url = f"{base}/api/chat"
+        payload = {"model": model, "messages": full_msgs, "stream": False}
+    else:
+        url = f"{base}/v1/chat/completions"
+        payload = {"model": model, "messages": full_msgs, "stream": False}
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    if provider == "ollama":
+        reply = data.get("message", {}).get("content", "")
+    else:
+        reply = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+    proposed = None
+    m = re.search(r"```json\s*(\{.*?\})\s*```", reply, re.S)
+    if m:
+        try:
+            obj = json.loads(m.group(1))
+            if isinstance(obj, dict) and obj.get("tool") in {
+                "list_dir", "find_hidden_acls", "scan_defender", "detect_git_repos", "test_ssh", "copy_batch_ssh"
+            }:
+                proposed = obj
+        except ValueError:
+            pass
+    return {"reply": reply, "proposed_tool": proposed}
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send_bytes(self, body: bytes, content_type: str, download_name: str = "", status: int = 200):
         self.send_response(status)
@@ -2398,6 +2994,54 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Share not found"}, status=404)
             return
 
+        if raw_path == "/api/copilot/ssh-keygen":
+            kp = _rigshift_key_path()
+            kp.parent.mkdir(parents=True, exist_ok=True)
+            if not kp.exists():
+                r = subprocess.run(
+                    ["ssh-keygen", "-t", "ed25519", "-N", "", "-f", str(kp), "-C", "rigshift-temp"],
+                    capture_output=True, text=True, timeout=15
+                )
+                if r.returncode != 0:
+                    self._send_json({"error": r.stderr.strip() or "ssh-keygen failed"}, status=500)
+                    return
+            self._send_json(_ssh_status_payload())
+            return
+
+        if raw_path == "/api/copilot/tool":
+            tool = str(data.get("tool", "")).strip()
+            args = data.get("args") or {}
+            if tool == "list_dir":
+                body, st = _copilot_list_dir(str(args.get("path", "")))
+            elif tool == "find_hidden_acls":
+                body, st = _copilot_find_hidden_acls(str(args.get("path", "")))
+            elif tool == "scan_defender":
+                body, st = _copilot_scan_defender(str(args.get("path", "")))
+            elif tool == "detect_git_repos":
+                body, st = _copilot_detect_git_repos(str(args.get("path", "")))
+            elif tool == "test_ssh":
+                body, st = _copilot_test_ssh(str(args.get("remote", "")))
+            elif tool == "copy_batch_ssh":
+                body, st = _copilot_copy_batch_ssh(args)
+            else:
+                body, st = {"error": f"Unknown tool: {tool}"}, 400
+            self._send_json(body, status=st)
+            return
+
+        if raw_path == "/api/copilot/chat":
+            provider = str(data.get("provider", "ollama")).strip()
+            endpoint = str(data.get("endpoint", "http://127.0.0.1:11434")).strip()
+            model = str(data.get("model", "")).strip()
+            messages = data.get("messages") or []
+            if not model:
+                self._send_json({"error": "Model is required."}, status=400)
+                return
+            try:
+                self._send_json(_copilot_chat(provider, endpoint, model, messages))
+            except Exception as e:
+                self._send_json({"error": str(e)}, status=502)
+            return
+
         self._send_json({"error": "Not found"}, status=404)
 
     def do_GET(self):
@@ -2425,6 +3069,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Host only"}, status=403)
                 return
             self._send_json({"presets": get_presets()})
+        elif raw_path == "/api/copilot/ssh-status":
+            if not self._is_host():
+                self._send_json({"error": "Host only"}, status=403)
+                return
+            self._send_json(_ssh_status_payload())
+        elif raw_path == "/api/copilot/models":
+            if not self._is_host():
+                self._send_json({"error": "Host only"}, status=403)
+                return
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            provider = (qs.get("provider") or ["ollama"])[0]
+            endpoint = (qs.get("endpoint") or ["http://127.0.0.1:11434"])[0]
+            try:
+                self._send_json({"models": _copilot_list_models(provider, endpoint)})
+            except Exception as e:
+                self._send_json({"error": str(e)}, status=502)
         elif raw_path == "/api/shares":
             items = []
             for label, target in SHARES.items():
