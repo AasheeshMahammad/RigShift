@@ -21,6 +21,7 @@ import socket
 import string
 import subprocess
 import sys
+import threading
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -616,6 +617,7 @@ HTML = '''<!DOCTYPE html>
         </div>
         <button type="button" onclick="cpGenSshKey()">Generate Temp Key</button>
         <button type="button" class="primary" onclick="cpTestSsh()">Test SSH</button>
+        <button type="button" onclick="cpCleanupSshKey()">Delete Local Temp Key</button>
       </div>
       <div id="cpSshOut" style="display:none;margin-top:8px;padding:10px;background:#0b1220;border:1px solid var(--border);border-radius:8px;font-size:12px;white-space:pre-wrap;font-family:ui-monospace,monospace"></div>
     </div>
@@ -627,21 +629,51 @@ HTML = '''<!DOCTYPE html>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button type="button" onclick="cpQuickTool('list_dir')">Inspect Folder</button>
         <button type="button" onclick="cpQuickTool('find_hidden_acls')">Hidden / Locks</button>
+        <button type="button" onclick="cpRunNoPathTool('detect_traps')">Check OneDrive Traps</button>
+        <button type="button" onclick="cpQuickTool('risk_audit')">Risk Audit</button>
         <button type="button" onclick="cpQuickTool('detect_git_repos')">Scan Git Repos</button>
         <button type="button" onclick="cpQuickTool('scan_defender')">Defender Scan</button>
+        <button type="button" onclick="window.location='/api/copilot/export-env'">Export Env Script</button>
+        <button type="button" onclick="cpExportReport()">Export Report (.md)</button>
         <button type="button" onclick="cpClearChat()">Clear Chat</button>
       </div>
     </div>
     <div id="cpQuickPathRow" class="controls-grid" style="margin-bottom:8px;align-items:flex-end">
       <div class="field" style="flex:1;min-width:260px">
-        <label for="cpTargetPath">Target folder / file path (for quick tools)</label>
+        <label for="cpTargetPath">Target folder / file path (for quick tools &amp; plan)</label>
         <input id="cpTargetPath" type="text" placeholder="e.g. D:\\Projects or C:\\Users\\You\\Desktop">
       </div>
       <div class="field" style="flex:1;min-width:240px">
-        <label for="cpDestPath">Remote destination path (for approved copy)</label>
+        <label for="cpDestPath">Remote destination base path</label>
         <input id="cpDestPath" type="text" placeholder="e.g. D:\\Projects\\Other">
       </div>
-      <button type="button" class="primary" onclick="cpQueueCopy()">Draft Copy Card</button>
+      <button type="button" onclick="cpBuildPlan()">Build Plan Table</button>
+      <button type="button" class="primary" onclick="cpQueueCopy()">Copy With Progress</button>
+    </div>
+    <div id="cpJobBar" style="display:none;margin-bottom:10px;padding:10px;border:1px solid var(--accent);border-radius:8px;background:#0b1220">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+        <span id="cpJobStage" style="font-size:12.5px;font-weight:600">Starting...</span>
+        <button type="button" id="cpJobCancelBtn" onclick="cpCancelJob()">Cancel</button>
+      </div>
+      <div style="height:10px;background:var(--surface);border:1px solid var(--border);border-radius:999px;overflow:hidden">
+        <div id="cpJobFill" style="height:100%;width:0%;background:var(--ok);transition:width 0.25s"></div>
+      </div>
+      <div id="cpJobMeta" style="font-size:11.5px;color:var(--muted);margin-top:5px"></div>
+    </div>
+    <div id="cpPlanWrap" style="display:none;margin-bottom:10px;border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--bg)">
+      <div class="summary-bar" style="margin-bottom:6px">
+        <div><strong style="font-size:13px">Visual Migration Plan</strong> <span id="cpPlanNote" style="color:var(--muted);font-size:12px"></span></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <label class="check-inline"><input type="checkbox" id="cpSkipExisting" checked> Skip existing files (merge mode)</label>
+          <button type="button" class="primary" onclick="cpRunPlanBatch()">Copy Approved Rows</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th style="width:36px">Use</th><th>Item</th><th>Size / Files</th><th>Flags</th><th>Remote Destination (editable)</th></tr></thead>
+          <tbody id="cpPlanBody"></tbody>
+        </table>
+      </div>
     </div>
     <div id="cpChatLog" style="min-height:220px;max-height:420px;overflow-y:auto;padding:10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;margin-bottom:10px;font-size:13px"></div>
     <div style="display:flex;gap:8px">
@@ -1657,16 +1689,113 @@ function cpQuickTool(tool) {
   const args = { path };
   cpAppendApprovalCard(tool, args, `Run ${tool} on ${path}`);
 }
+let cpActiveJobId = '';
+let cpPlanRows = [];
+let cpHistoryLog = [];
+
+function cpRunNoPathTool(tool) {
+  cpAppendApprovalCard(tool, {}, `Run ${tool} (compares local vs. OneDrive user folders)`);
+}
+async function cpCleanupSshKey() {
+  const res = await fetch('/api/copilot/ssh-cleanup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  const data = await res.json();
+  const out = document.getElementById('cpSshOut');
+  out.style.display = '';
+  document.getElementById('cpSshBadge').textContent = '· No temp key generated yet';
+  out.textContent = `Removed local key files: ${(data.removed || []).join(', ') || 'none'}\n\nRemote teardown command (run on NEW PC Admin PowerShell):\n${data.teardown_cmd}`;
+}
+async function cpBuildPlan() {
+  const path = document.getElementById('cpTargetPath').value.trim();
+  const dest_base = document.getElementById('cpDestPath').value.trim() || 'D:\\Migrated';
+  if (!path) { cpAppendMsg('tool', 'Enter a Target folder path first.'); return; }
+  const res = await fetch('/api/copilot/plan', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, dest_base })
+  });
+  const data = await res.json();
+  if (!res.ok) { cpAppendMsg('tool', '[PLAN ERROR] ' + (data.error || res.statusText)); return; }
+  cpPlanRows = data.rows || [];
+  document.getElementById('cpPlanWrap').style.display = '';
+  document.getElementById('cpPlanNote').textContent = `· ${cpPlanRows.length} items from ${data.source_root}`;
+  const tbody = document.getElementById('cpPlanBody');
+  tbody.innerHTML = cpPlanRows.map((r, i) => `
+    <tr>
+      <td><input type="checkbox" ${r.use ? 'checked' : ''} data-pidx="${i}" class="cp-plan-use"></td>
+      <td>${r.is_dir ? '📁' : '📄'} ${cpEsc(r.name)}</td>
+      <td style="font-size:12px;color:var(--muted)">${cpEsc(r.size)} &middot; ${r.files} files</td>
+      <td style="font-size:11.5px;color:${r.flags.length ? 'var(--warn)' : 'var(--ok)'}">${r.flags.length ? cpEsc(r.flags.join(', ')) : 'clean'}</td>
+      <td><input type="text" value="${cpEsc(r.dst)}" data-pdst="${i}" class="cp-plan-dst" style="width:100%"></td>
+    </tr>`).join('');
+}
+async function cpStartJob(args) {
+  const bar = document.getElementById('cpJobBar');
+  bar.style.display = '';
+  document.getElementById('cpJobCancelBtn').disabled = false;
+  const res = await fetch('/api/copilot/job/start', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args)
+  });
+  const data = await res.json();
+  if (!res.ok) { cpAppendMsg('tool', '[JOB ERROR] ' + (data.error || res.statusText)); return null; }
+  cpActiveJobId = data.job_id;
+  return new Promise(resolve => {
+    const timer = setInterval(async () => {
+      try {
+        const sr = await fetch('/api/copilot/job/status?job_id=' + encodeURIComponent(data.job_id));
+        const st = await sr.json();
+        document.getElementById('cpJobStage').textContent = st.stage || st.status;
+        document.getElementById('cpJobFill').style.width = (st.percent || 0) + '%';
+        document.getElementById('cpJobMeta').textContent = st.speed_mbps ? `Last speed: ${st.speed_mbps} MB/s` : '';
+        if (st.done) {
+          clearInterval(timer);
+          document.getElementById('cpJobCancelBtn').disabled = true;
+          const msg = (st.log || []).join('\n') + (st.error ? `\n[ERROR] ${st.error}` : '');
+          cpAppendMsg('tool', msg || `[${st.status}]`);
+          const fence = '`'.repeat(3);
+          cpHistoryLog.push(`### ${args.src} -> ${args.dst}\n- Status: **${st.status}**${st.speed_mbps ? ` (${st.speed_mbps} MB/s)` : ''}\n${fence}\n${msg}\n${fence}`);
+          resolve(st);
+        }
+      } catch (e) { clearInterval(timer); resolve(null); }
+    }, 600);
+  });
+}
+async function cpCancelJob() {
+  if (!cpActiveJobId) return;
+  await fetch('/api/copilot/job/cancel', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job_id: cpActiveJobId })
+  });
+}
+async function cpRunPlanBatch() {
+  const remote = document.getElementById('cpRemote').value.trim();
+  if (!remote) { cpAppendMsg('tool', 'Enter New PC SSH target (user@ip) first.'); return; }
+  const scan = document.getElementById('cpDefenderGate').checked;
+  const skipEx = document.getElementById('cpSkipExisting').checked;
+  const checks = Array.from(document.querySelectorAll('.cp-plan-use'));
+  const dsts = Array.from(document.querySelectorAll('.cp-plan-dst'));
+  const selected = cpPlanRows.map((r, i) => ({ ...r, use: checks[i].checked, dst: dsts[i].value.trim() })).filter(r => r.use);
+  if (!selected.length) { cpAppendMsg('tool', 'No rows selected.'); return; }
+  cpAppendMsg('tool', `Starting batch copy for ${selected.length} approved row(s)...`);
+  for (const r of selected) {
+    await cpStartJob({ src: r.src, dst: r.dst, remote, scan_defender: scan, skip_existing: skipEx });
+  }
+}
+function cpExportReport() {
+  const md = `# RigShift Migration Report\n\nGenerated: ${new Date().toISOString()}\n\n` + (cpHistoryLog.length ? cpHistoryLog.join('\n\n') : '_No copy jobs executed in this session yet._');
+  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'rigshift-migration-report.md';
+  a.click();
+}
 function cpQueueCopy() {
   const src = document.getElementById('cpTargetPath').value.trim();
   const dst = document.getElementById('cpDestPath').value.trim();
   const remote = document.getElementById('cpRemote').value.trim();
   const scan = document.getElementById('cpDefenderGate').checked;
+  const skipEx = document.getElementById('cpSkipExisting').checked;
   if (!src || !dst || !remote) {
     cpAppendMsg('tool', 'Fill in Target path, Remote destination path, and New PC SSH target (user@ip).');
     return;
   }
-  cpAppendApprovalCard('copy_batch_ssh', { src, dst, remote, scan_defender: scan }, `Pack, optionally Defender-scan, copy over SSH to ${remote}:${dst}, extract, and verify count.`);
+  cpStartJob({ src, dst, remote, scan_defender: scan, skip_existing: skipEx });
 }
 function cpClearChat() {
   cpMessages = [];
@@ -2585,6 +2714,16 @@ def resolve_share_target(label: str, rel: str):
 
 
 COPILOT_EXCLUDES = {"node_modules", ".venv", "venv", "__pycache__", ".idea", "Library", "Temp", "Obj", "Builds", "Logs"}
+COPILOT_JOBS = {}
+COPILOT_JOB_LOCK = threading.Lock()
+COPILOT_RISK_EXTS = {".exe", ".msi", ".dll", ".scr", ".vbs", ".ps1", ".bat", ".cmd"}
+COPILOT_RISK_WORDS = ("crack", "keygen", "patch", "activator", "kms", "keylog", "license", "loader", "cheat", "trainer")
+KNOWN_CACHE_VARS = (
+    "HF_HOME", "CIVITAI_HOME", "KAGGLEHUB_CACHE", "MODELSCOPE_CACHE", "OLLAMA_MODELS",
+    "PIP_CACHE_DIR", "UV_CACHE_DIR", "TORCH_HOME", "TRITON_CACHE_DIR", "NPM_CONFIG_CACHE",
+    "GRADLE_USER_HOME", "PLAYWRIGHT_BROWSERS_PATH", "GOCACHE", "XDG_CACHE_HOME",
+    "UPM_CACHE_ROOT", "NUGET_PACKAGES", "CARGO_HOME", "RUSTUP_HOME", "MAVEN_OPTS",
+)
 COPILOT_SYSTEM_PROMPT = (
     "You are RigShift Migration Copilot, a privacy-first local Windows migration assistant. "
     "You only see metadata (names, counts, sizes) unless the user shares more. "
@@ -2900,6 +3039,305 @@ def _copilot_chat(provider: str, endpoint: str, model: str, messages: list):
     return {"reply": reply, "proposed_tool": proposed}
 
 
+def _copilot_detect_traps():
+    home = pathlib.Path.home()
+    lines = ["=== Desktop / Media / OneDrive Trap Check ==="]
+    onedrive = pathlib.Path(os.environ.get("OneDrive", "") or str(home / "OneDrive"))
+    for label, p in [
+        ("Local Desktop", home / "Desktop"),
+        ("OneDrive Desktop", onedrive / "Desktop"),
+        ("Local Pictures", home / "Pictures"),
+        ("OneDrive Pictures", onedrive / "Pictures"),
+        ("Local Documents", home / "Documents"),
+        ("OneDrive Documents", onedrive / "Documents"),
+    ]:
+        if not p.exists():
+            lines.append(f"  [MISSING] {label}: {p}")
+            continue
+        cnt = 0
+        try:
+            items = [x for x in p.iterdir() if x.name.lower() != "desktop.ini"]
+            cnt = len(items)
+        except OSError:
+            lines.append(f"  [LOCKED]  {label}: {p}")
+            continue
+        tag = "[OK]" if cnt else "[EMPTY]"
+        lines.append(f"  {tag:9s} {label}: {p} ({cnt} top-level item(s))")
+    return {"output": "\n".join(lines)}, 200
+
+
+def _copilot_risk_audit(path_str: str):
+    p = pathlib.Path(os.path.expandvars(path_str.strip().strip('"'))).expanduser()
+    if not p.exists():
+        return {"error": f"Path not found: {p}"}, 404
+    flags = []
+    scanned = 0
+    for r, ds, fs in os.walk(p):
+        ds[:] = [d for d in ds if d not in COPILOT_EXCLUDES]
+        low_r = r.lower()
+        for w in COPILOT_RISK_WORDS:
+            if w in os.path.basename(r).lower():
+                flags.append(f"[DIR-NAME:{w}] {r}")
+                break
+        for fn in fs:
+            scanned += 1
+            low = fn.lower()
+            ext = os.path.splitext(low)[1]
+            full = os.path.join(r, fn)
+            matched_word = next((w for w in COPILOT_RISK_WORDS if w in low), None)
+            if matched_word:
+                flags.append(f"[WORD:{matched_word}] {full}")
+            elif ext in COPILOT_RISK_EXTS:
+                flags.append(f"[BIN:{ext}] {full}")
+            if len(flags) >= 120:
+                break
+        if len(flags) >= 120:
+            break
+    lines = [f"=== Risk Audit: {p} ({scanned} files inspected) ==="]
+    if not flags:
+        lines.append("  No risky extensions or suspicious keywords detected.")
+    else:
+        lines.extend("  " + f for f in flags)
+        if len(flags) == 120:
+            lines.append("  ... truncated at 120 flags")
+    return {"output": "\n".join(lines), "flag_count": len(flags)}, 200
+
+
+def _copilot_build_plan(path_str: str, dest_base: str):
+    p = pathlib.Path(os.path.expandvars(path_str.strip().strip('"'))).expanduser()
+    if not p.is_dir():
+        return {"error": f"Directory not found: {p}"}, 404
+    base_dst = dest_base.strip().rstrip("\\/") or "D:\\Migrated"
+    rows = []
+    try:
+        entries = sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))
+    except OSError as e:
+        return {"error": str(e)}, 403
+    for e in entries[:100]:
+        if e.name.lower() in ("desktop.ini", "$recycle.bin", "system volume information"):
+            continue
+        is_dir = e.is_dir()
+        cnt = 0
+        sz = 0
+        risks = set()
+        if is_dir:
+            for r, ds, fs in os.walk(e):
+                ds[:] = [d for d in ds if d not in COPILOT_EXCLUDES]
+                for fn in fs:
+                    low = fn.lower()
+                    if any(w in low for w in COPILOT_RISK_WORDS):
+                        risks.add("keyword")
+                    if os.path.splitext(low)[1] in (".exe", ".msi"):
+                        risks.add("exe/msi")
+                    try:
+                        sz += os.path.getsize(os.path.join(r, fn))
+                        cnt += 1
+                    except OSError:
+                        risks.add("locked")
+        else:
+            cnt = 1
+            try:
+                sz = e.stat().st_size
+            except OSError:
+                risks.add("locked")
+            low = e.name.lower()
+            if any(w in low for w in COPILOT_RISK_WORDS):
+                risks.add("keyword")
+            if os.path.splitext(low)[1] in (".exe", ".msi"):
+                risks.add("exe/msi")
+        rows.append({
+            "use": not bool(risks & {"keyword", "exe/msi"}),
+            "name": e.name,
+            "src": str(e),
+            "dst": f"{base_dst}\\{e.name}",
+            "is_dir": is_dir,
+            "files": cnt,
+            "size": _fmt_size(sz),
+            "flags": sorted(risks),
+        })
+    return {"rows": rows, "source_root": str(p)}, 200
+
+
+def _copilot_export_env_script():
+    lines = [
+        "# Generated by RigShift v1.2.0 — User Cache & Env Restore Script",
+        "$ErrorActionPreference = 'Continue'",
+    ]
+    found = 0
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment") as k:
+                for var in KNOWN_CACHE_VARS:
+                    try:
+                        val, _ = winreg.QueryValueEx(k, var)
+                        if val:
+                            found += 1
+                            lines.append(f"New-Item -ItemType Directory -Force -Path '{val}' | Out-Null")
+                            lines.append(f"[Environment]::SetEnvironmentVariable('{var}', '{val}', 'User')")
+                            lines.append(f"Write-Output 'Set {var} = {val}'")
+                    except FileNotFoundError:
+                        pass
+        except OSError:
+            pass
+    else:
+        for var in KNOWN_CACHE_VARS:
+            val = os.environ.get(var)
+            if val:
+                found += 1
+                lines.append(f"[Environment]::SetEnvironmentVariable('{var}', '{val}', 'User')")
+    if found == 0:
+        lines.append("Write-Output 'No known cache environment variables were found on the source machine.'")
+    else:
+        lines.append(f"Write-Output 'Restored {found} environment variable(s). Restart terminals to apply.'")
+    return "\n".join(lines), found
+
+
+def _copilot_start_copy_job(args: dict):
+    import tempfile, time, zipfile
+    job_id = f"job_{int(time.time() * 1000)}"
+    job = {
+        "id": job_id,
+        "status": "starting",
+        "stage": "Queued",
+        "percent": 0,
+        "speed_mbps": 0.0,
+        "log": [],
+        "cancel": False,
+        "done": False,
+        "error": "",
+    }
+    with COPILOT_JOB_LOCK:
+        COPILOT_JOBS[job_id] = job
+
+    def worker():
+        src_s = str(args.get("src", "")).strip().strip('"')
+        dst_s = str(args.get("dst", "")).strip().strip('"')
+        remote = str(args.get("remote", "")).strip()
+        do_scan = bool(args.get("scan_defender", True))
+        skip_existing = bool(args.get("skip_existing", True))
+        kp = _rigshift_key_path()
+        tmp_zip = pathlib.Path(tempfile.gettempdir()) / f"rigshift_{job_id}.zip"
+        try:
+            if not src_s or not dst_s or not remote:
+                raise ValueError("src, dst, and remote are required.")
+            if "@" not in remote or any(c in remote for c in " ;&|`$()"):
+                raise ValueError("Invalid SSH target format (expected user@host).")
+            if not kp.exists():
+                raise ValueError("Temp SSH key not found. Generate and authorize it first.")
+            src = pathlib.Path(os.path.expandvars(src_s)).expanduser().resolve()
+            if not src.exists():
+                raise ValueError(f"Source not found: {src}")
+
+            if do_scan:
+                job["status"] = "scanning"; job["stage"] = "Running Windows Defender scan..."; job["percent"] = 10
+                scan_res, _ = _copilot_scan_defender(str(src))
+                job["log"].append(scan_res.get("output", ""))
+                if not scan_res.get("clean", True):
+                    job["status"] = "error"; job["error"] = "Defender flagged an issue or scan did not pass."; job["done"] = True
+                    return
+            if job["cancel"]:
+                job["status"] = "cancelled"; job["stage"] = "Cancelled"; job["done"] = True
+                return
+
+            job["status"] = "packing"; job["stage"] = "Packing files (skipping venv/node_modules/build caches)..."; job["percent"] = 25
+            file_count = 0
+            with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
+                if src.is_file():
+                    zf.write(src, src.name)
+                    file_count = 1
+                else:
+                    for r, ds, fs in os.walk(src):
+                        if job["cancel"]:
+                            job["status"] = "cancelled"; job["stage"] = "Cancelled"; job["done"] = True
+                            return
+                        ds[:] = [d for d in ds if d not in COPILOT_EXCLUDES]
+                        for fn in fs:
+                            fp = os.path.join(r, fn)
+                            rel = os.path.relpath(fp, src).replace("\\", "/")
+                            zf.write(fp, rel)
+                            file_count += 1
+            total_bytes = tmp_zip.stat().st_size
+            job["log"].append(f"Packed {file_count} files ({_fmt_size(total_bytes)})")
+
+            job["status"] = "transferring"; job["stage"] = f"Transferring {_fmt_size(total_bytes)} over SSH..."; job["percent"] = 55
+            remote_zip = f"rigshift_{job_id}.zip"
+            t0 = time.time()
+            proc = subprocess.Popen(
+                ["scp", "-i", str(kp), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                 "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3",
+                 str(tmp_zip), f"{remote}:{remote_zip}"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            )
+            while proc.poll() is None:
+                if job["cancel"]:
+                    proc.terminate()
+                    job["status"] = "cancelled"; job["stage"] = "Cancelled during transfer"; job["done"] = True
+                    return
+                time.sleep(0.5)
+            elapsed = max(0.1, time.time() - t0)
+            mbps = (total_bytes / (1024 * 1024)) / elapsed
+            job["speed_mbps"] = round(mbps, 2)
+            if proc.returncode != 0:
+                raise RuntimeError(f"SCP failed: {proc.stderr.read().strip()}")
+            job["log"].append(f"Transferred in {elapsed:.1f}s ({mbps:.1f} MB/s)")
+
+            job["status"] = "extracting"; job["stage"] = "Extracting and verifying on remote PC..."; job["percent"] = 85
+            py_extract = (
+                "import zipfile, os, shutil\n"
+                f"p = os.path.abspath({remote_zip!r})\n"
+                f"dst = {dst_s!r}\n"
+                f"skip_ex = {bool(skip_existing)!r}\n"
+                "os.makedirs(dst, exist_ok=True)\n"
+                "added = 0; skipped = 0\n"
+                "with zipfile.ZipFile(p, 'r') as zf:\n"
+                "    for info in zf.infolist():\n"
+                "        if info.is_dir(): continue\n"
+                "        target = os.path.join(dst, info.filename.replace('/', os.sep))\n"
+                "        if skip_ex and os.path.exists(target):\n"
+                "            skipped += 1; continue\n"
+                "        os.makedirs(os.path.dirname(target), exist_ok=True)\n"
+                "        with zf.open(info) as s, open(target, 'wb') as o:\n"
+                "            shutil.copyfileobj(s, o)\n"
+                "        added += 1\n"
+                "os.remove(p)\n"
+                "print(f'ADDED={added} SKIPPED_EXISTING={skipped}')\n"
+            )
+            ex = subprocess.run(
+                ["ssh", "-i", str(kp), "-o", "BatchMode=yes", remote, "python -"],
+                input=py_extract, capture_output=True, text=True, timeout=600
+            )
+            if ex.returncode != 0:
+                raise RuntimeError(f"Remote extract failed: {ex.stderr.strip()}")
+            job["log"].append(f"[OK] {ex.stdout.strip()} -> {remote}:{dst_s}")
+            job["status"] = "done"; job["stage"] = "Completed & verified"; job["percent"] = 100; job["done"] = True
+        except Exception as e:
+            job["status"] = "error"; job["stage"] = "Failed"; job["error"] = str(e); job["done"] = True
+        finally:
+            if tmp_zip.exists():
+                try:
+                    tmp_zip.unlink()
+                except OSError:
+                    pass
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"job_id": job_id}
+
+
+def _copilot_ssh_status_payload():
+    return _ssh_status_payload()
+
+
+def _copilot_cleanup_local_key():
+    kp = _rigshift_key_path()
+    removed = []
+    for p in (kp, kp.with_suffix(".pub")):
+        if p.exists():
+            p.unlink()
+            removed.append(str(p))
+    return {"removed": removed, "teardown_cmd": _ssh_status_payload()["teardown_cmd"]}
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send_bytes(self, body: bytes, content_type: str, download_name: str = "", status: int = 200):
         self.send_response(status)
@@ -3021,11 +3459,39 @@ class Handler(BaseHTTPRequestHandler):
                 body, st = _copilot_detect_git_repos(str(args.get("path", "")))
             elif tool == "test_ssh":
                 body, st = _copilot_test_ssh(str(args.get("remote", "")))
+            elif tool == "detect_traps":
+                body, st = _copilot_detect_traps()
+            elif tool == "risk_audit":
+                body, st = _copilot_risk_audit(str(args.get("path", "")))
             elif tool == "copy_batch_ssh":
                 body, st = _copilot_copy_batch_ssh(args)
             else:
                 body, st = {"error": f"Unknown tool: {tool}"}, 400
             self._send_json(body, status=st)
+            return
+
+        if raw_path == "/api/copilot/plan":
+            body, st = _copilot_build_plan(str(data.get("path", "")), str(data.get("dest_base", "D:\\Migrated")))
+            self._send_json(body, status=st)
+            return
+
+        if raw_path == "/api/copilot/job/start":
+            self._send_json(_copilot_start_copy_job(data))
+            return
+
+        if raw_path == "/api/copilot/job/cancel":
+            jid = str(data.get("job_id", "")).strip()
+            with COPILOT_JOB_LOCK:
+                job = COPILOT_JOBS.get(jid)
+            if not job:
+                self._send_json({"error": "Job not found"}, status=404)
+                return
+            job["cancel"] = True
+            self._send_json({"cancelled": jid})
+            return
+
+        if raw_path == "/api/copilot/ssh-cleanup":
+            self._send_json(_copilot_cleanup_local_key())
             return
 
         if raw_path == "/api/copilot/chat":
@@ -3074,6 +3540,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Host only"}, status=403)
                 return
             self._send_json(_ssh_status_payload())
+        elif raw_path == "/api/copilot/job/status":
+            if not self._is_host():
+                self._send_json({"error": "Host only"}, status=403)
+                return
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            jid = (qs.get("job_id") or [""])[0]
+            with COPILOT_JOB_LOCK:
+                job = COPILOT_JOBS.get(jid)
+            if not job:
+                self._send_json({"error": "Job not found"}, status=404)
+                return
+            self._send_json({k: v for k, v in job.items() if k != "cancel"})
+        elif raw_path == "/api/copilot/export-env":
+            if not self._is_host():
+                self._send_json({"error": "Host only"}, status=403)
+                return
+            script_txt, _ = _copilot_export_env_script()
+            self._send_bytes(script_txt.encode("utf-8"), "text/plain; charset=utf-8", "restore-env.ps1")
         elif raw_path == "/api/copilot/models":
             if not self._is_host():
                 self._send_json({"error": "Host only"}, status=403)

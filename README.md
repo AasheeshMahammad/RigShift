@@ -35,7 +35,10 @@ Zero external Python dependencies. **Optional local AI Copilot** (Ollama / OpenA
   - `scan_defender` — optional pre-copy **Windows Defender** gate (`MpCmdRun.exe`, enabled by default)
   - `detect_git_repos` — separates GitHub-backed repos from local-only folders and generates a one-shot **`clone-missing-repos.ps1`**
   - `test_ssh` & `copy_batch_ssh` — packs with `ZIP_STORED` (excluding build/venv bloat), transfers over `scp` with keepalive timeouts, extracts remotely, and verifies exact file counts
-- **OpenSSH pairing helper** — generates a temporary ed25519 key (`~/.ssh/rigshift_temp`, leaving existing keys untouched) with ready-to-paste **Authorize** and **Finish & Disable SSH** commands.
+- **OpenSSH pairing helper** — generates a temporary ed25519 key (`~/.ssh/rigshift_temp`, leaving existing keys untouched) with ready-to-paste **Authorize**, **Delete Local Temp Key**, and **Finish & Disable SSH** commands.
+- **Visual Migration Plan Table** — inspect any folder into an editable `Use / Item / Size / Flags / Destination` table with automatic **risk flagging** (`.exe`/`.msi`, crack/keygen/KMS/license keywords, locked files) and **skip-existing merge mode**.
+- **Live transfer progress & cancel** — background job tracker displaying stage (`scanning` → `packing` → `transferring` → `extracting` → `done`), live **MB/s** speed, and a **Cancel** button.
+- **OneDrive trap detector & exports** — checks local vs. `OneDrive` user folders (`Desktop`/`Pictures`/`Documents`), exports **`restore-env.ps1`** for cache env vars, and exports a Markdown **Migration Report**.
 
 ## Quick Start
 
