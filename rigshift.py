@@ -682,6 +682,12 @@ HTML = '''<!DOCTYPE html>
     </div>
     <div id="cpGeneratedArea" style="display:none;margin-top:10px"></div>
   </div>
+  <div class="panel" id="cpLocalCfgPanel" style="display:none">
+    <div class="summary-bar" style="margin-bottom:6px">
+      <div><strong>Loaded Local Config</strong> <span style="color:var(--ok);font-size:12px">&middot; rigshift.local.json (gitignored)</span></div>
+    </div>
+    <div id="cpLocalCfgBody" style="font-size:12px;line-height:1.7;color:var(--muted)"></div>
+  </div>
 </div>
 
 </main>
@@ -1590,6 +1596,7 @@ renderTabs();
 renderTable();
 loadDrives();
 loadShares();
+cpLoadLocalConfig();
 
 // === Top-level Tab Switcher ===
 function switchTopTab(tab) {
@@ -1603,7 +1610,38 @@ function switchTopTab(tab) {
   document.getElementById('navQA').classList.toggle('active', isQA);
   document.getElementById('navCopilot').classList.toggle('active', isCopilot);
   if (isQA) { renderQaTools(); renderQaChecklist(); }
-  if (isCopilot) { cpLoadSshStatus(); }
+  if (isCopilot) { cpLoadSshStatus(); cpLoadLocalConfig(); }
+}
+
+async function cpLoadLocalConfig() {
+  try {
+    const res = await fetch('/api/copilot/local-config');
+    if (!res.ok) return;
+    const data = await res.json();
+    const panel = document.getElementById('cpLocalCfgPanel');
+    if (!data.loaded || !data.config) { panel.style.display = 'none'; return; }
+    const cfg = data.config;
+    const ssh = cfg.ssh || {};
+    if (ssh.user && ssh.host && !document.getElementById('cpRemote').value) {
+      document.getElementById('cpRemote').value = `${ssh.user}@${ssh.host}`;
+    }
+    const parts = [];
+    if (ssh.auth_on_new_pc) {
+      parts.push(`<div><strong>Permanent SSH (Manual, Private Wi-Fi):</strong> <button type="button" style="padding:1px 7px;font-size:11px" onclick="copyText(${JSON.stringify(ssh.auth_on_new_pc)}, 'SSH cmd copied!')">Copy</button><br><code>${cpEsc(ssh.auth_on_new_pc)}</code></div>`);
+    }
+    if (ssh.alias) {
+      parts.push(`<div><strong>Quick connect alias:</strong> <code>ssh ${cpEsc(ssh.alias)}</code></div>`);
+    }
+    if (cfg.clone_script) {
+      const cc = `powershell -NoProfile -ExecutionPolicy Bypass -File ${cfg.clone_script}`;
+      parts.push(`<div><strong>Clone repos (${(cfg.github_repos_found || []).length}):</strong> <button type="button" style="padding:1px 7px;font-size:11px" onclick="copyText(${JSON.stringify(cc)}, 'Clone cmd copied!')">Copy</button><br><code>${cpEsc(cc)}</code></div>`);
+    }
+    if ((cfg.cache_env_vars || []).length) {
+      parts.push(`<div><strong>Tracked cache env vars (${cfg.cache_env_vars.length}):</strong> <code>${cpEsc(cfg.cache_env_vars.join(', '))}</code></div>`);
+    }
+    document.getElementById('cpLocalCfgBody').innerHTML = parts.join('');
+    panel.style.display = '';
+  } catch (_) {}
 }
 
 // === AI Copilot & SSH (Host-Only, Approval-First) ===
@@ -2743,6 +2781,16 @@ def _rigshift_key_path() -> pathlib.Path:
     return pathlib.Path.home() / ".ssh" / "rigshift_temp"
 
 
+def _load_local_config() -> dict:
+    for cand in (pathlib.Path(__file__).resolve().parent / "rigshift.local.json", pathlib.Path("rigshift.local.json")):
+        if cand.exists():
+            try:
+                return json.loads(cand.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return {}
+    return {}
+
+
 def _ssh_status_payload():
     kp = _rigshift_key_path()
     pub_p = kp.with_suffix(".pub")
@@ -3540,6 +3588,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Host only"}, status=403)
                 return
             self._send_json(_ssh_status_payload())
+        elif raw_path == "/api/copilot/local-config":
+            if not self._is_host():
+                self._send_json({"error": "Host only"}, status=403)
+                return
+            self._send_json({"loaded": bool(_load_local_config()), "config": _load_local_config()})
         elif raw_path == "/api/copilot/job/status":
             if not self._is_host():
                 self._send_json({"error": "Host only"}, status=403)
